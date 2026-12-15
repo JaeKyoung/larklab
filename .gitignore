@@ -4,6 +4,7 @@ credentials/
 # Environment
 .env
 .pixi/
+.claude/worktrees/
 
 # Python
 __pycache__/
@@ -16,6 +17,7 @@ build/
 # Data
 data/*.db
 data/*.json
+data/*.lock
 data/jsons/
 
 # OS
