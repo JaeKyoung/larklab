@@ -1,4 +1,4 @@
-# Reference Papers (41)
+# Reference Papers (43)
 
 - [Accurate structure prediction of biomolecular interactions with AlphaFold 3.](https://doi.org/10.1038/s41586-024-07487-w)
   - DOI: 10.1038/s41586-024-07487-w
@@ -122,3 +122,9 @@
 
 - [Biomolecular design through latent reasoning with RFD4-Proteina](https://doi.org/10.64898/2026.11.12.766037)
   - DOI: 10.64898/2026.11.12.766037
+
+- [Designing enzymes for new-to-nature chemistry and non-natural substrates with AlphaProtein Novo](https://doi.org/10.64898/2026.10.01.756017)
+  - DOI: 10.64898/2026.10.01.756017
+
+- [De novo design of cysteine proteases.](https://doi.org/10.1038/s41586-026-11143-w)
+  - DOI: 10.1038/s41586-026-11143-w
