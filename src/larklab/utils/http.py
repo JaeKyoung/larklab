@@ -2,7 +2,7 @@
 
 import httpx
 
-_USER_AGENT = "Mozilla/5.0 (compatible; larklab/0.1)"
+_USER_AGENT = "Mozilla/5.0 (compatible; larklab/1.0)"
 _TIMEOUT_SECONDS = 15
 
 

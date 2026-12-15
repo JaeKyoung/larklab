@@ -462,8 +462,8 @@ packages:
   timestamp: 1760831448842
 - pypi: ./
   name: larklab
-  version: 0.1.0
-  sha256: 047495cc4700a65d424a82c096c7ab7d879c6d5b8997d5615e96050330b4198d
+  version: 1.0.0
+  sha256: c832feb33b6dda6ff391b69ce6a24974818242ececd54d5ddaa157613cdc0843
   requires_dist:
   - google-api-python-client>=2.149.0
   - google-auth-httplib2>=0.2.0
