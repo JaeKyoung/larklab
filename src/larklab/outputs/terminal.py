@@ -78,3 +78,20 @@ def print_paper_entry(
     if show_abstract:
         print(f"    {paper.abstract}")
     print()
+
+
+def print_paper_clusters(clusters: list[tuple[Paper, list[Paper]]]) -> None:
+    """Print search clusters (representative marked '*') for `db-list --clusters`."""
+    total_papers = sum(len(members) for _, members in clusters)
+    print(f"=== clusters ({len(clusters)} clusters, {total_papers} papers) ===\n")
+    for number, (representative, members) in enumerate(clusters, 1):
+        ordered = [representative] + [
+            paper for paper in members if paper.id != representative.id
+        ]
+        suffix = "paper" if len(ordered) == 1 else "papers"
+        print(f"[Cluster {number}] ({len(ordered)} {suffix})")
+        for paper in ordered:
+            marker = "*" if paper.id == representative.id else " "
+            journal = f" — {paper.journal}" if paper.journal else ""
+            print(f"  {marker} [{paper.id}] {paper.title}{journal}")
+        print()

@@ -74,8 +74,9 @@ src/larklab/
 │
 ├── library/                     the reference library
 │   ├── repository.py            PaperRepository: SQLite + sqlite-vec, transactional writes
+│   ├── clustering.py            build_clusters(): complete-linkage topic clusters
 │   ├── embedder.py              Ollama embeddings (batched)
-│   └── similarity.py            find_similar_references(): top-3 references per paper
+│   └── similarity.py            find_similar_references(): top-3 clusters per paper
 │
 ├── outputs/                     sending results somewhere
 │   ├── slack/
@@ -103,7 +104,7 @@ scripts/manual/                  hand-run helpers that touch live Gmail / Slack
 2. **processing** — `dedup_and_group_by_date` drops repeated titles (identical up to case and surrounding whitespace — the digest never merges two distinct papers) and groups by local received date.
 3. **processing** — `enrich_abstracts` replaces each email snippet with a longer abstract: PubMed (DOI), PubMed (title), CrossRef, then the paper's web page. A fetched abstract is used only if longer than the snippet; a PubMed title hit's DOI is trusted only when its abstract was useful.
 4. **processing** — optional `summarize_abstract` writes three bullets per paper with a local model.
-5. **library** — `find_similar_references` embeds the papers and attaches the three closest references to each (scoring, not filtering; skipped with an empty library). Papers are sorted by top similarity so related papers are adjacent.
+5. **library** — `find_similar_references` embeds the papers and attaches the three closest references from distinct topic clusters to each (exact paper cosine similarity, at most one paper per cluster; scoring only, skipped with an empty library). Papers are sorted by top similarity so related papers are adjacent.
 6. **outputs** — terminal, Slack (one thread per batch) and/or JSON. With `--cleanup`, after delivery every processed email is trashed except those with a paper in a digest that did not reach Slack (`message_ids_to_trash`); an email whose papers were all repeats goes too.
 
 ### `recommend`
@@ -155,7 +156,7 @@ Each source fills only fields earlier sources left empty, and the lookup stops o
 
 ### Transactional repository and atomic files
 
-Every write in `PaperRepository` runs in one transaction. `replace_all` (import) and `replace_all_embeddings` (rebuild) swap the whole content at once, and callers compute embeddings first, so a failure half-way leaves the library unchanged. Files that other programs read (`--output-json`, `papers.md`, the progress file) are written to a temp file and renamed, so nobody sees a half-written file.
+Every write in `PaperRepository` runs in one transaction. `papers` and `papers_vec` hold the full reference archive (used by `db-add` duplicate checks, `db-search`, and exact cosine scoring), while `clusters` and `cluster_members` store the topic-cluster mapping (complete-linkage clusters at cosine similarity ≥ 0.75, rebuilt inside the same transaction on every embedding change and automatically reconciled on open if out of sync with `papers_vec`). `find_similar_references` scores against `papers_vec` and keeps at most one paper per cluster, so scores and titles stay exact paper matches (preserving `-t` thresholds) while Top-3 span distinct topics instead of repeating papers from the same lineage. `replace_all` (import) and `replace_all_embeddings` (rebuild) swap the whole content at once, and callers compute embeddings first, so a failure half-way leaves the library unchanged. Files that other programs read (`--output-json`, `papers.md`, the progress file) are written to a temp file and renamed, so nobody sees a half-written file.
 
 ### Dataclasses over dicts
 

@@ -75,6 +75,7 @@ pixi run db-add <doi> --journal "bioRxiv" # override any fetched field (--title 
 pixi run db-edit <id> --journal "Nature"  # edit fields (also --title --authors --abstract --doi)
 pixi run db-delete <id>                   # delete (asks first)
 pixi run db-list                          # list everything
+pixi run db-list --clusters               # group papers by topic cluster
 pixi run db-search "AlphaFold"            # keyword match in titles + similar papers by embedding
 pixi run db-search --journal "Science"    # filter by journal
 pixi run db-check                         # missing fields, and papers without an embedding
@@ -95,6 +96,7 @@ The library is the heart of the scoring, so it is worth knowing how it behaves.
 - **A DOI is required.** `db-add` refuses a paper it cannot find a DOI for. Pass a DOI instead of a URL when a page does not expose one. arXiv papers get a synthetic DOI (`10.48550/arXiv.<id>`).
 - **Previews first.** `db-add` prints what it found, lists missing fields, and defaults to "No" when anything is missing. Use the override options to fill gaps, then confirm.
 - **Near-duplicates are caught.** An identical title, or an embedding closer than cosine distance 0.2, triggers a prompt per match: `update` (same paper, overwrite), `new` (different paper), or `skip`.
+- **Topic clusters keep Top-3 diverse.** The archive (`papers` / `papers_vec`) stores every paper you add, while `clusters` and `cluster_members` group mutually close papers (complete-linkage cosine similarity ≥ 0.75). Scoring (`digest`, `recommend`) still measures exact cosine similarity against actual reference papers (so `-t` thresholds stay unchanged and titles stay plain paper titles), keeping at most one paper per cluster. Inspect the grouping with `db-list --clusters`.
 - **Journal names are normalized** for preprint servers (`bioRxiv`, `medRxiv`, `arXiv`), because the sources spell them differently.
 - **`db-check`** flags papers with missing fields and papers that exist but have no embedding (they would silently never match anything). Fix those with `db-rebuild`.
 - **Writes are all-or-nothing.** `db-import` and `db-rebuild` compute everything first and swap it in with one transaction, so a failure (for example Ollama going down) leaves the library as it was.

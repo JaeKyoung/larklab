@@ -27,8 +27,8 @@ def find_similar_references(
     embedded = time.monotonic()
     similar = [
         [
-            (reference.title, similarity)
-            for reference, similarity in repository.search_similar(
+            (reference.title, score)
+            for reference, score in repository.search_similar_clusters(
                 embedding, limit=_TOP_K
             )
         ]
