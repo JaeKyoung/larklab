@@ -112,4 +112,4 @@ The tests mirror the source tree and use fake sources and a temporary SQLite fil
 
 ---
 
-All code in this project was written by [Claude Code](https://claude.com/claude-code) (Anthropic).
+All code in this project was written by [Claude Code](https://claude.com/claude-code) (Anthropic) and [Gemini](https://deepmind.google/technologies/gemini/) (Google).
