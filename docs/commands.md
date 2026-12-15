@@ -54,12 +54,12 @@ Papers already in your library are skipped, matched by DOI or by title ignoring 
 Each paper is recommended once, and none is lost. `recommend` keeps two small files in `data/` (gitignored, safe to delete; their paths are set in `config.py`):
 
 - `crawl_progress.json` — how far each source was read. The next run resumes after it and catches up on missed days (at most a week). The default reading of a source is kept under its name (`arxiv`); reading other categories or journals is kept under its own entry (`pubmed:bioinformatics,chemical science`), so `pubmed -c Bioinformatics` and a run over all of PubMed never use each other's resume point. Changing the list starts that reading afresh from `--days-back`.
-- `outbox.json` — recommendations Slack refused. They are posted with the next run's recommendations (even when that run finds nothing new) and removed once Slack accepts them. Entries older than two weeks are dropped.
+- `outbox.json` — recommendations Slack refused, kept per `--channel`: a run for another channel neither sends nor erases them. They are posted with the next run's recommendations for that channel (even when that run finds nothing new) and removed once Slack accepts them. A card Slack rejects for good (too long, say) is dropped with a log line instead of waiting. Entries older than two weeks are dropped.
 
 The sources differ:
 
 - **arXiv** lists a paper only after it is *announced* (Sunday to Thursday evening, US Eastern), so at breakfast time in Asia the newest paper is one to three days old and a fixed "yesterday" window is always empty. It can also list a paper after newer ones (held for moderation), so it is read two days further back than its mark and the papers of that stretch are remembered, to be recommended only once.
-- **bioRxiv** publishes whole days; it resumes at the day after the last one seen.
+- **bioRxiv** publishes whole days (US Eastern, so only finished Eastern days are read); it resumes at the day after the last one seen. A revision posted later is recommended again and shown as `(v2)`, `(v3)`, ... after the title.
 
 A source's progress moves forward only over what was read. arXiv and bioRxiv move only when the crawl read everything: if one arXiv category failed (HTTP 429/503), or had more than 3000 papers in the window so that its older ones were not read, the source is fetched again next time. PubMed reads day by day, so when a day fails it still moves up to the last day read in full. You may see a few repeats, never a gap. A `--no-slack` run prints the pending and new recommendations and changes nothing.
 
