@@ -27,6 +27,7 @@ DEFAULT_CATEGORIES: list[str] = []  # no journal filter: every paper with an abs
 
 _ESEARCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 _EFETCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+_TOOL_NAME = "larklab"
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 _MAX_ATTEMPTS = 3
 _BACKOFF_SECONDS = 1.0  # NCBI allows ~3 requests/s without an API key
@@ -257,6 +258,10 @@ def _api_key() -> str:
     return os.getenv("NCBI_API_KEY", "").strip()
 
 
+def _contact_email() -> str:
+    return os.getenv("CONTACT_EMAIL", "").strip()
+
+
 def _request_pause() -> float:
     return _REQUEST_PAUSE_WITH_KEY_SECONDS if _api_key() else _REQUEST_PAUSE_SECONDS
 
@@ -272,7 +277,12 @@ def _get(
     are retried only with `retry_network`: the crawl needs every page, while a
     lookup per paper must not wait minutes when PubMed hangs."""
     api_key = _api_key()
-    request_params = {**params, "api_key": api_key} if api_key else params
+    email = _contact_email()
+    request_params = {**params, "tool": _TOOL_NAME}
+    if email:
+        request_params["email"] = email
+    if api_key:
+        request_params["api_key"] = api_key
     last_error = ""
     for attempt in range(1, _MAX_ATTEMPTS + 1):
         try:

@@ -101,7 +101,14 @@ pixi run test                 # offline: no network, no Ollama, no Gmail, no Sla
 pixi run lint
 ```
 
-The tests mirror the source tree and use fake sources and a temporary SQLite file. Scripts that touch live Gmail or Slack live in `scripts/manual/`, not in `tests/`. Conventions are in [CLAUDE.md](CLAUDE.md).
+The tests mirror the source tree and use fake sources and a temporary SQLite file. Scripts that touch live Gmail or Slack live in `scripts/manual/`, not in `tests/`. Conventions are in [AGENTS.md](AGENTS.md).
+
+## Acknowledgements
+
+- Thank you to [arXiv](https://arxiv.org) for use of its open access interoperability.
+- Preprint metadata and feeds are retrieved via the public [bioRxiv API](https://api.biorxiv.org).
+- Biomedical literature metadata and abstracts are retrieved via [NCBI E-utilities (PubMed)](https://www.ncbi.nlm.nih.gov/books/NBK25501/).
+- Bibliographic metadata is resolved via the open [CrossRef REST API](https://api.crossref.org).
 
 ---
 

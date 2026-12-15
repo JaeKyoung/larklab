@@ -594,3 +594,19 @@ def test_unquoted_journal_fallback_sanitizes_query_syntax_and_booleans(pubmed):
     assert fake.terms[0].endswith("AND (Genes and Development NY[jour])")
     # Syntax-only input does not send an empty unquoted "[jour]" query.
     assert "[jour]" not in fake.checked
+
+
+def test_pubmed_requests_send_tool_and_optional_contact_email(http_client, monkeypatch):
+    seen: list[tuple[str | None, str | None]] = []
+
+    def handler(request):
+        seen.append((request.url.params.get("tool"), request.url.params.get("email")))
+        return httpx.Response(200, json={"esearchresult": {"idlist": []}})
+
+    monkeypatch.delenv("CONTACT_EMAIL", raising=False)
+    pubmed_source.fetch_by_doi(http_client(handler), "10.1/x")
+
+    monkeypatch.setenv("CONTACT_EMAIL", "researcher@example.com")
+    pubmed_source.fetch_by_doi(http_client(handler), "10.1/x")
+
+    assert seen == [("larklab", None), ("larklab", "researcher@example.com")]
