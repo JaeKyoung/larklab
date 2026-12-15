@@ -102,3 +102,44 @@ def test_merge_keeps_one_entry_per_paper_with_the_newest_score_best_first():
         ("Same", 0.7),  # the new score replaced the waiting one
         ("Only new", 0.5),
     ]
+
+
+def test_merge_falls_back_to_normalized_title_when_doi_is_empty():
+    first = recommendation("Alpha Paper", 0.6, doi="")
+    second = recommendation("Beta Paper", 0.8, doi="")
+
+    merged = merge_recommendations([first], [second])
+
+    assert [r.paper.title for r in merged] == ["Beta Paper", "Alpha Paper"]
+
+
+def test_outbox_entries_are_isolated_per_channel(tmp_path):
+    path = tmp_path / "outbox.json"
+    save_outbox(path, [_recommendation("Main")], channel="journal-club")
+    save_outbox(path, [_recommendation("Dev")], channel="dev")
+
+    assert [r.paper.title for r in load_outbox(path, channel="journal-club")] == [
+        "Main"
+    ]
+    assert [r.paper.title for r in load_outbox(path, channel="dev")] == ["Dev"]
+
+    # Clearing one channel leaves the other untouched.
+    save_outbox(path, [], channel="dev")
+    assert path.exists()
+    assert [r.paper.title for r in load_outbox(path, channel="journal-club")] == [
+        "Main"
+    ]
+    assert load_outbox(path, channel="dev") == []
+
+    # Clearing the last channel removes the file.
+    save_outbox(path, [], channel="journal-club")
+    assert not path.exists()
+
+
+def test_legacy_outbox_entries_without_channel_are_still_loaded(tmp_path):
+    path = tmp_path / "outbox.json"
+    save_outbox(path, [_recommendation("Legacy")])  # no channel field
+
+    assert [r.paper.title for r in load_outbox(path, channel="journal-club")] == [
+        "Legacy"
+    ]

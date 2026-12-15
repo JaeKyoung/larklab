@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from larklab.sources.papers import biorxiv_source
 
 _REAL_CLIENT = httpx.Client  # tests replace httpx.Client itself
+YESTERDAY = datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)
 
 
 def _entry(title: str, category: str = "bioinformatics", **overrides) -> dict:
@@ -177,7 +179,7 @@ def test_crawl_asks_for_the_requested_date_window(monkeypatch):
 
     biorxiv_source.crawl_recent(days_back=3)
 
-    end = date.today() - timedelta(days=1)
+    end = YESTERDAY
     start = end - timedelta(days=2)
     assert seen == [f"/details/biorxiv/{start}/{end}/0"]
 
@@ -206,7 +208,7 @@ def test_crawl_resumes_the_day_after_the_last_one_seen(monkeypatch):
         return _empty_page(request)
 
     _serve(monkeypatch, handler)
-    end = date.today() - timedelta(days=1)
+    end = YESTERDAY
     seen = datetime(end.year, end.month, end.day, tzinfo=UTC) - timedelta(days=2)
 
     biorxiv_source.crawl_recent(days_back=1, since=seen)
@@ -216,7 +218,7 @@ def test_crawl_resumes_the_day_after_the_last_one_seen(monkeypatch):
 
 def test_nothing_new_since_yesterday_means_no_request_at_all(monkeypatch):
     _serve(monkeypatch, lambda request: pytest.fail("the API must not be called"))
-    end = date.today() - timedelta(days=1)
+    end = YESTERDAY
 
     crawl = biorxiv_source.crawl_recent(
         since=datetime(end.year, end.month, end.day, tzinfo=UTC)
@@ -233,7 +235,7 @@ def test_catching_up_never_goes_back_more_than_a_week(monkeypatch):
         return _empty_page(request)
 
     _serve(monkeypatch, handler)
-    end = date.today() - timedelta(days=1)
+    end = YESTERDAY
 
     biorxiv_source.crawl_recent(since=datetime(2020, 1, 1, tzinfo=UTC))
 
@@ -282,3 +284,67 @@ def test_clean_biorxiv_abstract_strips_markup_and_trailing_footnote():
     cleaned = biorxiv_source._clean_abstract(raw)
     assert "SCPLOW" not in cleaned
     assert not cleaned.endswith("12")
+
+
+def test_paper_from_entry_parses_version_for_revision_display():
+    v1 = biorxiv_source.paper_from_entry(_entry("First", version="1"))
+    v2 = biorxiv_source.paper_from_entry(_entry("Revised", version="2"))
+
+    assert (v1.version, v1.display_title) == (1, "First")
+    assert (v2.version, v2.display_title) == (2, "Revised (v2)")
+
+
+def test_crawl_skips_entries_missing_title_abstract_or_doi(monkeypatch):
+    entries = [
+        _entry("Usable"),
+        _entry("", doi="10.64898/no-title"),
+        _entry("No Abstract", abstract=""),
+        _entry("No DOI", doi=""),
+    ]
+    _serve(
+        monkeypatch,
+        lambda request: httpx.Response(
+            200, json={"messages": [{"total": len(entries)}], "collection": entries}
+        ),
+    )
+
+    crawl = biorxiv_source.crawl_recent(days_back=1)
+
+    assert [p.title for p in crawl.papers] == ["Usable"]
+
+
+def test_an_empty_complete_crawl_still_reports_read_until(monkeypatch):
+    _serve(monkeypatch, _empty_page)
+
+    crawl = biorxiv_source.crawl_recent(days_back=1)
+
+    assert crawl.complete is True
+    assert crawl.read_until == datetime(
+        YESTERDAY.year, YESTERDAY.month, YESTERDAY.day, tzinfo=UTC
+    )
+
+
+def test_an_entry_with_a_null_doi_is_skipped_and_the_skips_are_logged(
+    monkeypatch, caplog
+):
+    entries = [
+        _entry("Usable", authors=None, server=None),
+        _entry("Null DOI", doi=None),
+        _entry("Null Title") | {"title": None},
+        _entry("Null Abstract", abstract=None),
+        _entry("Null Category", category=None),
+    ]
+    _serve(
+        monkeypatch,
+        lambda request: httpx.Response(
+            200, json={"messages": [{"total": len(entries)}], "collection": entries}
+        ),
+    )
+
+    with caplog.at_level("INFO"):
+        crawl = biorxiv_source.crawl_recent(days_back=1)
+
+    assert [p.title for p in crawl.papers] == ["Usable"]
+    assert crawl.papers[0].authors == []
+    assert crawl.papers[0].journal == "bioRxiv"
+    assert "skipped 3 entries without title, abstract or DOI" in caplog.text

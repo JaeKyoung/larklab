@@ -432,3 +432,165 @@ def test_a_paper_listed_on_two_days_is_returned_once(pubmed):
     )
 
     assert len(pubmed_source.crawl_recent(days_back=2).papers) == 1
+
+
+def test_a_lookup_per_paper_does_not_retry_a_network_error(http_client, sleeps):
+    """`digest` looks up every paper: a hanging PubMed must not cost minutes each."""
+    calls = 0
+
+    def handler(request):
+        nonlocal calls
+        calls += 1
+        raise httpx.ReadTimeout("timed out")
+
+    assert pubmed_source.fetch_by_doi(http_client(handler), "10.1/x") is None
+    assert calls == 1
+    assert sleeps == []
+
+
+def test_the_crawl_retries_a_network_error(pubmed, http_client, monkeypatch, sleeps):
+    fake = pubmed({YESTERDAY: [_article(1, "Paper")]})
+    requests = []
+
+    def flaky(request):
+        requests.append(request)
+        if len(requests) == 1:
+            raise httpx.ReadTimeout("timed out")
+        return fake.handler(request)
+
+    monkeypatch.setattr(
+        pubmed_source, "build_http_client", lambda timeout=None: http_client(flaky)
+    )
+
+    crawl = pubmed_source.crawl_recent()
+
+    assert [p.title for p in crawl.papers] == ["Paper"]
+    assert crawl.complete is True
+    assert 1.0 in sleeps  # the backoff before the retry
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<PubmedArticleSet><PubmedArti",
+        "<eFetchResult><ERROR>boom</ERROR></eFetchResult>",
+    ],
+)
+def test_an_efetch_reply_without_records_leaves_the_day_unread(
+    pubmed, http_client, monkeypatch, body
+):
+    """Regression: a reply that was not valid XML counted as "0 usable papers", so the
+    resume point moved past a day whose papers were never read."""
+    day_before = YESTERDAY - timedelta(days=1)
+    fake = pubmed(
+        {
+            day_before: [_article(1, "Safe")],
+            YESTERDAY: [_article(2, "Lost", doi="10.1/y")],
+        }
+    )
+
+    def broken_for_yesterday(request):
+        wanted = request.url.params.get("id", "")
+        if request.url.path.endswith("efetch.fcgi") and wanted.startswith(
+            f"{YESTERDAY:%m%d}"
+        ):
+            return httpx.Response(200, text=body)
+        return fake.handler(request)
+
+    monkeypatch.setattr(
+        pubmed_source,
+        "build_http_client",
+        lambda timeout=None: http_client(broken_for_yesterday),
+    )
+
+    crawl = pubmed_source.crawl_recent(days_back=2)
+
+    assert [p.title for p in crawl.papers] == ["Safe"]
+    assert crawl.complete is False
+    assert crawl.read_until == _midnight(day_before)
+
+
+def test_ncbi_api_key_is_sent_uses_shorter_pause_and_is_redacted_on_error(
+    pubmed, monkeypatch, sleeps, caplog
+):
+    secret = "secret-ncbi-key-123"
+    monkeypatch.setenv("NCBI_API_KEY", secret)
+    seen_keys: list[str | None] = []
+
+    def handler(request):
+        seen_keys.append(request.url.params.get("api_key"))
+        return httpx.Response(200, json={"esearchresult": {"count": "0", "idlist": []}})
+
+    monkeypatch.setattr(
+        pubmed_source,
+        "build_http_client",
+        lambda timeout=None: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    pubmed_source.crawl_recent(days_back=2)
+
+    assert seen_keys == [secret, secret]
+    # Even on empty days esearch pauses between requests, using the API-key rate.
+    assert sleeps == [
+        pubmed_source._REQUEST_PAUSE_WITH_KEY_SECONDS,
+        pubmed_source._REQUEST_PAUSE_WITH_KEY_SECONDS,
+    ]
+
+    def failing(request):
+        raise httpx.ConnectError(f"failed for {request.url}")
+
+    with (
+        caplog.at_level("WARNING", logger="larklab.sources.papers.pubmed_source"),
+        httpx.Client(transport=httpx.MockTransport(failing)) as client,
+    ):
+        assert pubmed_source.fetch_by_doi(client, "10.1/x") is None
+
+    assert secret not in caplog.text
+    assert "***" in caplog.text
+
+
+def test_inline_xml_markup_and_whitespace_are_collapsed_and_invalid_xml_is_safe(
+    http_client,
+):
+    xml = """
+    <PubmedArticleSet><PubmedArticle>
+      <MedlineCitation><Article>
+        <Journal><Title>Nature</Title></Journal>
+        <ArticleTitle>Study of <i>E. coli</i>\n  folding.</ArticleTitle>
+        <Abstract>
+          <AbstractText>We measured Ca<sup>2+</sup>\n  levels.</AbstractText>
+        </Abstract>
+      </Article></MedlineCitation>
+      <PubmedData><ArticleIdList>
+        <ArticleId IdType="doi"> 10.1/inline </ArticleId>
+      </ArticleIdList></PubmedData>
+    </PubmedArticle></PubmedArticleSet>
+    """
+
+    def handler(request):
+        if request.url.path.endswith("esearch.fcgi"):
+            return httpx.Response(200, json={"esearchresult": {"idlist": ["1"]}})
+        return httpx.Response(200, text=xml)
+
+    paper = pubmed_source.fetch_by_title(http_client(handler), "Study")
+
+    assert paper.title == "Study of E. coli folding."
+    assert paper.abstract == "We measured Ca2+ levels."
+    assert paper.doi == "10.1/inline"
+    assert pubmed_source._parse_articles("<not-closed>") is None
+
+
+def test_unquoted_journal_fallback_sanitizes_query_syntax_and_booleans(pubmed):
+    fake = pubmed(
+        {YESTERDAY: [_article(1)]},
+        readings={
+            "Genes and Development NY[jour]": '"genes dev"[Journal]',
+        },
+    )
+
+    pubmed_source.crawl_recent(["Genes AND Development (NY)", "()"])
+
+    assert "Genes and Development NY[jour]" in fake.checked
+    assert fake.terms[0].endswith("AND (Genes and Development NY[jour])")
+    # Syntax-only input does not send an empty unquoted "[jour]" query.
+    assert "[jour]" not in fake.checked

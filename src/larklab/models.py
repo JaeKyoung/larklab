@@ -41,6 +41,7 @@ class Paper:
     embedding: list[float] | None = None
     published_at: datetime | None = None
     source: str = ""  # who found it: arxiv, biorxiv or pubmed:<journal>
+    version: int | None = None  # preprint revision (e.g. bioRxiv v2)
 
     @classmethod
     def empty(cls, doi: str = "") -> Self:
@@ -50,6 +51,13 @@ class Paper:
     @property
     def url(self) -> str:
         return f"https://doi.org/{self.doi}"
+
+    @property
+    def display_title(self) -> str:
+        """Title with a revision tag when this is an updated preprint (v2+)."""
+        if self.version and self.version > 1:
+            return f"{self.title} (v{self.version})"
+        return self.title
 
     def missing_metadata(self) -> list[str]:
         """Names of the metadata fields (title, authors, journal, abstract) that are

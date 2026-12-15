@@ -59,10 +59,13 @@ def run_recommendations(
     progress_path: Path,
     outbox_path: Path,
     send: Send | None,
+    channel: str,
 ) -> RecommendationRun:
     """Read the sources, deliver the recommendations, and remember — in an order
     that loses nothing.
 
+    The outbox keeps one queue per Slack `channel` (the one `send` posts to), so
+    runs for different channels never mix or erase each other's waiting papers.
     Recommendations Slack refused earlier go out together with the new ones. What
     `send` could not post is saved to the outbox *before* the resume points move, so
     a crash can only cause a repeat, never a gap. `send=None` is a dry run: nothing
@@ -86,7 +89,7 @@ def run_recommendations(
             threshold=threshold,
             progress=load_progress(progress_path),
         )
-        waiting = _still_unknown(load_outbox(outbox_path), repository)
+        waiting = _still_unknown(load_outbox(outbox_path, channel=channel), repository)
         shown = replace(
             result,
             recommendations=merge_recommendations(waiting, result.recommendations),
@@ -95,7 +98,7 @@ def run_recommendations(
             return RecommendationRun(shown, [])
 
         undelivered = send(shown) if shown.recommendations else []
-        save_outbox(outbox_path, undelivered)
+        save_outbox(outbox_path, undelivered, channel=channel)
         advance_progress(progress_path, result.progress)
         return RecommendationRun(shown, undelivered)
 

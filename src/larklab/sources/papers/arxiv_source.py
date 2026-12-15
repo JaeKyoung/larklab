@@ -2,7 +2,6 @@
 
 import logging
 import time
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import arxiv
@@ -96,28 +95,13 @@ def crawl_recent(
     failed_categories: list[str] = []
     capped_categories: list[str] = []
     for category in categories or DEFAULT_CATEGORIES:
-        search = arxiv.Search(
-            query=f"cat:{category}",
-            max_results=max_results,
-            sort_by=arxiv.SortCriterion.SubmittedDate,
-            sort_order=arxiv.SortOrder.Descending,
+        category_papers, failed, capped = _crawl_category(
+            client, category, cutoff, max_results, seen_titles
         )
-        results = _iter_results_with_backoff(
-            client, search, category, failed_categories
-        )
-        read = 0
-        reached_cutoff = False
-        for result in results:
-            read += 1
-            if _as_utc(result.published) <= cutoff:
-                reached_cutoff = True
-                break  # results are newest-first, so everything after is older
-            title_key = normalize_title(result.title)
-            if title_key in seen_titles:
-                continue
-            seen_titles.add(title_key)
-            papers.append(paper_from_result(result))
-        if read >= max_results and not reached_cutoff:
+        papers.extend(category_papers)
+        if failed:
+            failed_categories.append(category)
+        if capped:
             capped_categories.append(category)
     if capped_categories:
         logger.warning(
@@ -134,20 +118,40 @@ def _as_utc(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
-def _iter_results_with_backoff(
+def _crawl_category(
     client: arxiv.Client,
-    search: arxiv.Search,
     category: str,
-    failed_categories: list[str],
-) -> Iterator[arxiv.Result]:
-    """Yield results for one category, retrying once after an HTTP 429.
+    cutoff: datetime,
+    max_results: int,
+    seen_titles: set[str],
+) -> tuple[list[Paper], bool, bool]:
+    """Read one category, retrying once after an HTTP 429.
 
-    A category that still fails is added to `failed_categories`.
+    Returns (papers, failed, capped). Counters reset on retry so re-read pages
+    never inflate `read` into a false cap.
     """
+    search = arxiv.Search(
+        query=f"cat:{category}",
+        max_results=max_results,
+        sort_by=arxiv.SortCriterion.SubmittedDate,
+        sort_order=arxiv.SortOrder.Descending,
+    )
     for attempt in range(2):
+        category_papers: list[Paper] = []
+        category_titles: set[str] = set()
+        read = 0
+        reached_cutoff = False
         try:
-            yield from client.results(search)
-            return
+            for result in client.results(search):
+                read += 1
+                if result.published and _as_utc(result.published) <= cutoff:
+                    reached_cutoff = True
+                    break  # results are newest-first, so everything after is older
+                title_key = normalize_title(result.title)
+                if title_key in seen_titles or title_key in category_titles:
+                    continue
+                category_titles.add(title_key)
+                category_papers.append(paper_from_result(result))
         except _ARXIV_ERRORS as error:
             rate_limited = isinstance(error, arxiv.HTTPError) and error.status == 429
             if attempt == 0 and rate_limited:
@@ -159,5 +163,9 @@ def _iter_results_with_backoff(
                 time.sleep(_RATE_LIMIT_BACKOFF_SECONDS)
                 continue
             logger.warning("arXiv crawl stopped for cat:%s: %s", category, error)
-            failed_categories.append(category)
-            return
+            seen_titles.update(category_titles)
+            return category_papers, True, False
+        seen_titles.update(category_titles)
+        capped = read >= max_results and not reached_cutoff
+        return category_papers, False, capped
+    return [], True, False

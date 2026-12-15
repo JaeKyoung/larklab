@@ -16,6 +16,14 @@ _CARD_COLOR = "#CC7D5E"
 _CARD_DELAY_SECONDS = 1  # avoids Slack's "high volume" warning
 _MAX_ATTEMPTS = 3
 _MAX_LISTED_FAILURES = 10
+_MAX_CARD_AUTHORS = 10
+_MAX_AUTHORS_CHARS = 500
+_MAX_CARD_TEXT_CHARS = 2800
+# Payload errors that retrying the same card can never fix; keeping them in the
+# outbox would repeat the same failure notice every day for two weeks.
+_PERMANENT_CARD_ERRORS = frozenset(
+    {"msg_too_long", "too_many_attachments", "invalid_attachments", "no_text"}
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +45,8 @@ class ThreadResult:
     # positions in the `cards` list that were not posted; when the headline itself
     # failed that is every card
     failed_indexes: list[int] = field(default_factory=list)
+    # subset of `failed_indexes` rejected for a permanent payload error (not retryable)
+    permanent_failed_indexes: list[int] = field(default_factory=list)
 
 
 def post_paper_thread(
@@ -54,11 +64,15 @@ def post_paper_thread(
         )
 
     failed_indexes = []
+    permanent_failed_indexes = []
     for index, card in enumerate(cards):
         if index > 0:
             time.sleep(_CARD_DELAY_SECONDS)
-        if not _post_card(client, channel, thread_ts, card):
+        posted, error_code = _post_card(client, channel, thread_ts, card)
+        if not posted:
             failed_indexes.append(index)
+            if error_code in _PERMANENT_CARD_ERRORS:
+                permanent_failed_indexes.append(index)
 
     if failed_indexes:
         logger.warning(
@@ -71,6 +85,7 @@ def post_paper_thread(
         started=True,
         posted=len(cards) - len(failed_indexes),
         failed_indexes=failed_indexes,
+        permanent_failed_indexes=permanent_failed_indexes,
     )
 
 
@@ -82,6 +97,18 @@ def post_message(
     attachments: list | None = None,
 ) -> str | None:
     """Post a message, waiting out rate limits. Returns its timestamp or None."""
+    ts, _ = _post_message(client, channel, text, thread_ts, attachments)
+    return ts
+
+
+def _post_message(
+    client: WebClient,
+    channel: str,
+    text: str,
+    thread_ts: str | None = None,
+    attachments: list | None = None,
+) -> tuple[str | None, str | None]:
+    """Return (message timestamp, Slack error code)."""
     for _ in range(_MAX_ATTEMPTS):
         try:
             response = client.chat_postMessage(
@@ -92,28 +119,29 @@ def post_message(
                 unfurl_links=False,
                 unfurl_media=False,
             )
-            return response["ts"]
+            return response["ts"], None
         except SlackApiError as error:
-            if error.response["error"] != "ratelimited":
-                logger.error("Slack error: %s", error.response["error"])
-                return None
+            code = error.response["error"]
+            if code != "ratelimited":
+                logger.error("Slack error: %s", code)
+                return None, code
             wait_seconds = int(error.response.headers.get("Retry-After", 1))
             logger.warning("  Rate limited, waiting %ds...", wait_seconds)
             time.sleep(wait_seconds)
         except (SlackRequestError, OSError) as error:  # network down, timeout, ...
             logger.error("Slack request failed: %s", error)
-            return None
+            return None, None
     logger.error("Slack error: rate limit retries exhausted")
-    return None
+    return None, "ratelimited"
 
 
 def _post_card(
     client: WebClient, channel: str, thread_ts: str, card: PaperCard
-) -> bool:
+) -> tuple[bool, str | None]:
     fields = [
         {
             "title": "Authors",
-            "value": ", ".join(card.authors) or "Unknown",
+            "value": _format_card_authors(card.authors),
             "short": False,
         }
     ]
@@ -133,14 +161,29 @@ def _post_card(
         "author_icon": _ICON_URL,
         "title": card.title,
         "title_link": card.url,
-        "text": card.text,
+        "text": _truncate(card.text, _MAX_CARD_TEXT_CHARS),
         "fields": fields,
         "mrkdwn_in": ["text"],
     }
-    posted = post_message(
+    posted, error_code = _post_message(
         client, channel, "", thread_ts=thread_ts, attachments=[attachment]
     )
-    return posted is not None
+    return posted is not None, error_code
+
+
+def _format_card_authors(authors: list[str]) -> str:
+    if not authors:
+        return "Unknown"
+    if len(authors) > _MAX_CARD_AUTHORS:
+        shown = ", ".join(authors[:_MAX_CARD_AUTHORS])
+        return _truncate(f"{shown} et al. ({len(authors)} authors)", _MAX_AUTHORS_CHARS)
+    return _truncate(", ".join(authors), _MAX_AUTHORS_CHARS)
+
+
+def _truncate(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rstrip() + "…"
 
 
 def _post_failure_notice(

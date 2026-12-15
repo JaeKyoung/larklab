@@ -46,7 +46,7 @@ def print_recommendations(result: RecommendationResult) -> None:
     for number, recommendation in enumerate(result.recommendations, 1):
         paper = recommendation.paper
         closest_reference = recommendation.similar_papers[0][0]
-        print(f"{number:3d}. [{recommendation.score:.2f}] {paper.title}")
+        print(f"{number:3d}. [{recommendation.score:.2f}] {paper.display_title}")
         print(f"     {format_authors(paper.authors)}")
         print(f"     → {closest_reference}")
         print(f"     {paper.url}")

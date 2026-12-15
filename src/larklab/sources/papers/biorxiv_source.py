@@ -5,6 +5,7 @@ import logging
 import re
 import time
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -26,6 +27,7 @@ DEFAULT_CATEGORIES = [
 _API_URL = "https://api.biorxiv.org/details/biorxiv"
 _PAGE_ATTEMPTS = 3  # the API times out now and then; one bad read must not end a crawl
 _PAGE_RETRY_SECONDS = 5
+_BIORXIV_TIMEZONE = ZoneInfo("America/New_York")  # CSHL / bioRxiv day boundary
 
 
 def paper_from_entry(entry: dict) -> Paper:
@@ -34,14 +36,18 @@ def paper_from_entry(entry: dict) -> Paper:
     if entry.get("date"):
         with contextlib.suppress(ValueError):
             day = date.fromisoformat(entry["date"])
-            published_at = datetime(day.year, day.month, day.day, tzinfo=UTC)
+            published_at = _start_of(day)
+    version = _parse_version(entry.get("version"))
     return Paper(
-        title=entry.get("title", "").strip(),
-        authors=[a.strip() for a in entry.get("authors", "").split(";") if a.strip()],
-        journal=canonical_journal_name(entry.get("server", "bioRxiv")),
-        abstract=_clean_abstract(entry.get("abstract", "")),
-        doi=entry.get("doi", ""),
+        title=(entry.get("title") or "").strip(),
+        authors=[
+            a.strip() for a in (entry.get("authors") or "").split(";") if a.strip()
+        ],
+        journal=canonical_journal_name(entry.get("server") or "bioRxiv"),
+        abstract=_clean_abstract(entry.get("abstract") or ""),
+        doi=(entry.get("doi") or "").strip(),
         published_at=published_at,
+        version=version,
     )
 
 
@@ -76,8 +82,10 @@ def crawl_recent(
     it reached it in, because the next run resumes on the day after.
     """
     wanted_categories = {c.lower() for c in (categories or DEFAULT_CATEGORIES)}
-    # bioRxiv posts whole days; today is still open
-    window = crawl_window(date.today() - timedelta(days=1), days_back, since)
+    # bioRxiv posts whole US-Eastern days; today is still open
+    window = crawl_window(
+        datetime.now(_BIORXIV_TIMEZONE).date() - timedelta(days=1), days_back, since
+    )
     if window is None:
         return CrawlResult([])
     start, end = window
@@ -87,6 +95,7 @@ def crawl_recent(
     complete = True
     last_day = None  # date of the newest paper kept
     capped = False
+    dropped = 0  # entries without title, abstract or DOI
     with build_http_client(timeout=30) as client:
         cursor = 0
         while not capped:
@@ -102,20 +111,29 @@ def crawl_recent(
                 if len(papers) >= max_results and entry.get("date") != last_day:
                     capped = True
                     break
-                if entry.get("category", "").lower() not in wanted_categories:
+                if (entry.get("category") or "").lower() not in wanted_categories:
                     continue
-                title_key = normalize_title(entry.get("title", ""))
+                paper = paper_from_entry(entry)
+                if not (paper.title and paper.abstract and paper.doi):
+                    dropped += 1
+                    continue
+                title_key = normalize_title(paper.title)
                 if title_key in seen_titles:
                     continue
                 seen_titles.add(title_key)
-                papers.append(paper_from_entry(entry))
+                papers.append(paper)
                 last_day = entry.get("date")
 
             # The API picks the page size (30 now, once 100): step by what came back
             cursor += len(entries)
             if cursor >= total:
                 break
-    return CrawlResult(papers, complete=complete)
+    if dropped:
+        logger.info(
+            "bioRxiv: skipped %d entries without title, abstract or DOI.", dropped
+        )
+    read_until = _start_of(end) if complete and not capped else None
+    return CrawlResult(papers, complete=complete, read_until=read_until)
 
 
 def _fetch_page(
@@ -141,6 +159,20 @@ def _fetch_page(
             continue
         messages = data.get("messages") or [{}]
         return data.get("collection", []), int(messages[0].get("total", 0))
+    return None
+
+
+def _start_of(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=UTC)
+
+
+def _parse_version(raw: object) -> int | None:
+    if raw is None or raw == "":
+        return None
+    with contextlib.suppress(ValueError, TypeError):
+        parsed = int(raw)
+        if parsed > 0:
+            return parsed
     return None
 
 

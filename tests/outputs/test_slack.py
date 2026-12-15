@@ -292,3 +292,66 @@ def test_waiting_recommendations_do_not_show_an_impossible_ratio(fake_slack):
     assert (
         slack.posts[0]["text"] == "*Paper Recommendations — 2026-11-13*\n• arxiv: 2/2"
     )
+
+
+def test_long_authors_and_abstract_are_truncated_in_slack_cards():
+    slack = FakeSlack()
+    card = PaperCard(
+        title="Consortium Study",
+        url="https://doi.org/10.1/x",
+        journal="Nature",
+        authors=[f"Author {i}" for i in range(1, 26)],
+        text="x" * 4000,
+    )
+
+    post_paper_thread(slack, "journal-club", "Headline", [card])
+
+    attachment = slack.posts[1]["attachments"][0]
+    assert attachment["fields"][0]["value"].endswith("et al. (25 authors)")
+    assert "Author 11" not in attachment["fields"][0]["value"]
+    assert len(attachment["text"]) <= 2800
+    assert attachment["text"].endswith("…")
+
+
+def test_permanent_slack_card_errors_are_not_requeued_for_retry(fake_slack):
+    permanent = _recommendation("Huge Paper", 13)
+    transient = _recommendation("Flaky Paper", 13)
+    fake_slack(
+        fail_with={"Huge Paper": "msg_too_long", "Flaky Paper": "invalid_blocks"}
+    )
+
+    owed = slack_recommendations.send_recommendations_to_slack(
+        _result(permanent, transient), token="xoxb", channel="c"
+    )
+
+    assert owed == [transient]
+
+
+def test_revised_preprint_displays_version_tag_in_slack_card(fake_slack):
+    slack = fake_slack()
+    revised = recommendation(
+        "Revised Preprint",
+        published_at=datetime(2026, 11, 13, 12, tzinfo=UTC),
+        version=2,
+    )
+
+    slack_recommendations.send_recommendations_to_slack(
+        _result(revised), token="xoxb", channel="c"
+    )
+
+    assert slack.posts[1]["attachments"][0]["title"] == "Revised Preprint (v2)"
+
+
+def test_digest_whose_only_failed_card_can_never_post_counts_as_sent(monkeypatch):
+    """A card Slack rejects for good would otherwise keep its emails in the inbox and
+    post the whole digest again every morning."""
+    slack = FakeSlack(fail_with={"Too long": "msg_too_long"})
+    monkeypatch.setattr(slack_digest, "WebClient", lambda **kw: slack)
+    digest = DailyDigest(
+        date=date(2026, 11, 16),
+        papers=[_scholar_paper("Posted"), _scholar_paper("Too long")],
+    )
+
+    sent = slack_digest.send_digest_to_slack([digest], token="xoxb", channel="c")
+
+    assert sent == [digest]

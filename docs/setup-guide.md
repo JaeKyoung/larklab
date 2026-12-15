@@ -70,6 +70,7 @@ SLACK_BOT_TOKEN=xoxb-your-token-here
 | `GMAIL_CREDENTIALS_PATH` | `credentials/credentials.json` | OAuth client credentials |
 | `GMAIL_TOKEN_PATH` | `credentials/token.json` | Where the OAuth token is stored |
 | `SLACK_BOT_TOKEN` | | Slack bot user OAuth token ([setup](slack-setup.md)) |
+| `NCBI_API_KEY` | | Optional. Raises PubMed's limit from 3 to 10 requests a second, so the crawl pauses less between requests |
 
 The database is always `data/larklab.db` (gitignored). `credentials/` and `.env` are gitignored; never commit them.
 

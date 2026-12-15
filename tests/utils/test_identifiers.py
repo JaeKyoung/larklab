@@ -64,6 +64,7 @@ def test_doi_prefix_checks_include_the_2026_biorxiv_prefix():
     assert is_biorxiv_doi("10.64898/2026.11.12.766037")
     assert not is_biorxiv_doi("10.1038/s41586-021-03819-2")
     assert is_arxiv_doi("10.48550/arXiv.2401.01234")
+    assert is_arxiv_doi("10.48550/arxiv.2401.01234")
     assert not is_arxiv_doi("10.1101/2020.01.01.000001")
 
 
