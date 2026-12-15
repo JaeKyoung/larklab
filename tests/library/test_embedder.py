@@ -101,3 +101,73 @@ def test_a_long_run_logs_how_far_it_has_got(fake_ollama, make_paper, caplog):
         embed_papers(papers)
 
     assert caplog.messages == ["  Embedded 320/325 papers..."]  # after the 10th batch
+
+
+def test_embed_text_retries_transient_errors(monkeypatch, sleeps):
+    calls = _flaky_ollama(monkeypatch, failures=1)
+
+    vector = embed_text("query")
+
+    assert len(vector) == EMBED_DIM
+    assert calls == [1, 1]
+    assert sleeps == [5]
+
+
+def test_batch_response_error_falls_back_to_single_papers_and_truncates(
+    monkeypatch, make_paper, sleeps
+):
+    import ollama
+
+    seen_lengths: list[list[int]] = []
+
+    def embed(model, input):
+        seen_lengths.append([len(t) for t in input])
+        if any(len(t) > 2500 for t in input):
+            raise ollama.ResponseError("context length exceeded", status_code=400)
+        return {"embeddings": [[3.0, 4.0] + [0.0] * 4094 for _ in input]}
+
+    monkeypatch.setattr(embedder, "_client", SimpleNamespace(embed=embed))
+    papers = [
+        make_paper("Normal", abstract="Short."),
+        make_paper("Huge", abstract="a" * 5000),
+    ]
+
+    embeddings = embed_papers(papers)
+
+    assert len(embeddings) == 2
+    assert seen_lengths[-1] == [embedder._FALLBACK_TEXT_CHARS]
+
+
+def test_oversized_text_is_truncated_before_sending(monkeypatch, make_paper):
+    received: list[str] = []
+
+    def embed(model, input):
+        received.extend(input)
+        return {"embeddings": [[3.0, 4.0] + [0.0] * 4094 for _ in input]}
+
+    monkeypatch.setattr(embedder, "_client", SimpleNamespace(embed=embed))
+
+    embed_papers([make_paper("Big", abstract="x" * (embedder._MAX_TEXT_CHARS + 5000))])
+
+    assert len(received[0]) == embedder._MAX_TEXT_CHARS
+
+
+def test_a_lone_rejected_text_is_shortened_too(monkeypatch, make_paper, sleeps):
+    """Regression: only texts of a rejected batch got the shorter retry, so a batch of
+    one (the last of 33 papers) or a query ended the whole run."""
+    import ollama
+
+    seen_lengths: list[list[int]] = []
+
+    def embed(model, input):
+        seen_lengths.append([len(t) for t in input])
+        if any(len(t) > 2500 for t in input):
+            raise ollama.ResponseError("context length exceeded", status_code=400)
+        return {"embeddings": [[3.0, 4.0] + [0.0] * 4094 for _ in input]}
+
+    monkeypatch.setattr(embedder, "_client", SimpleNamespace(embed=embed))
+
+    assert len(embed_papers([make_paper("Huge", abstract="a" * 5000)])) == 1
+    assert len(seen_lengths) == embedder._ATTEMPTS + 1  # no duplicate batch retries
+    assert seen_lengths[-1] == [embedder._FALLBACK_TEXT_CHARS]
+    assert len(embed_text("b" * 5000)) == EMBED_DIM
