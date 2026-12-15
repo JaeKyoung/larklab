@@ -2,11 +2,10 @@
 
 ## Current state
 
-`main` at `fffe1d3` (PR #19 merged, `fix/harden-crawlers-and-delivery` deleted). No
-open branches, nothing uncommitted except this file. The checkout the cron runs
-(`/Users/jk_cssb/larklab`) stays on `main`; the old `.claude/worktrees/pubmed`
-worktree was removed. 349 offline tests pass; `ruff check` and `ruff format --check`
-are clean.
+`main` at `7fbcf93` (PR #19 and #20 merged); branch `feat/search-clusters` pushed from
+worktree `.claude/worktrees/search-clusters` for PR review on GitHub web. The checkout
+the cron runs (`/Users/jk_cssb/larklab`) stays cleanly on `main`. 359 offline tests
+pass; `ruff check` and `ruff format --check` are clean.
 
 ## State of the system
 
@@ -15,63 +14,43 @@ are clean.
   - 11:00 `recommend arxiv biorxiv -n 999`
   - 12:00 `recommend pubmed -t 0.6 -n 999`
 - Reference library (`data/larklab.db`, gitignored): **43 papers**, all OK (`db-check`).
-  Added AlphaProtein Novo (`10.64898/2026.10.01.756017`) and De novo design of cysteine
-  proteases (`10.1038/s41586-026-11143-w`); exported to `data/papers.md`.
+  Once `feat/search-clusters` is merged and pulled, opening the DB automatically
+  populates `clusters` (28 topic clusters) and `cluster_members` (43 mappings).
 - `data/crawl_progress.json`: `arxiv` `2026-12-12T04:05:15+00:00` (725 seen),
   `biorxiv` `2026-12-14T00:00:00+00:00`, `pubmed` `2026-12-13T00:00:00+00:00`.
-- `data/recommend.lock` is now gitignored (`data/*.lock`).
-- `digest` trashes mail only with `--cleanup`; mail that parsed to no papers is never
-  trashed; a digest whose failed cards all failed permanently (e.g. `msg_too_long`) now
-  counts as delivered so it does not repeat forever.
+- `data/recommend.lock` is gitignored (`data/*.lock`).
 
 ## What was done (2026-12-15)
 
-- **Crawler hardening (`fix/harden-crawlers-and-delivery`)**:
-  - **bioRxiv**: US-Eastern finished-day window (`America/New_York`), keep revisions and
-    display `(v2+)` via `Paper.version` / `Paper.display_title`, skip and log entries
-    with missing or null fields, return `read_until` on complete crawls.
-  - **arXiv**: isolate per-category crawl state so HTTP 429 retries reset `read` counts
-    instead of falsely capping; guard missing `published` timestamps; make
-    `is_arxiv_doi` case-insensitive.
-  - **PubMed**: retry network errors during crawls only (`retry_network=True`, keeping
-    per-paper `digest` lookups fast), pace requests after `esearch`, optional
-    `NCBI_API_KEY` from `.env` (redacted in logs), `ElementTree` XML parsing failing the
-    day on invalid/empty efetch replies, sanitize query syntax and Boolean operators in
-    unquoted journal fallbacks.
-- **Slack & outbox**:
-  - Truncate long author lists (>10 / 500 chars) and abstracts (>2,800 chars) in cards.
-  - Track `permanent_failed_indexes` so `msg_too_long` etc. neither loop in
-    `outbox.json` for 14 days nor block `digest --cleanup` forever.
-  - Channel-scoped `outbox.json` (`run_recommendations(..., channel=...)` required) and
-    title fallback in `merge_recommendations`.
-- **Embedder**: retry `embed_text`, cap input at 16,000 chars, and fall back via
-  `_embed_one` (with 2,000-char prefix retry) for single-text and rejected batches.
-- **Agent config & docs**: moved `CLAUDE.md` → `AGENTS.md` (`@AGENTS.md` import in
-  `CLAUDE.md`), moved shared skills/memory/handoff to `.agents/` with `.claude/`
-  relative symlinks, added `name` fields to `pack`/`unpack` skills, updated
-  `setup-guide.md`, `commands.md`, and `architecture.md`, and ignored `data/*.lock` and
-  `.claude/worktrees/`.
+- **PR #19 (`fix/harden-crawlers-and-delivery`, merged)**: hardened bioRxiv (US-Eastern
+  days, `(v2+)` display, null/empty-field guards, `read_until`), arXiv (429 retry
+  counter reset, `published` guard, case-insensitive `is_arxiv_doi`), PubMed (crawl-only
+  network retries, `esearch` pacing, optional `NCBI_API_KEY`, `ElementTree` XML parsing,
+  unquoted journal sanitization), Slack cards (truncation, permanent payload error
+  handling in outbox and digest), channel-scoped `outbox.json`, embedder retries and
+  single-item fallback, and moved agent config to `AGENTS.md` + `.agents/` with
+  `.claude/` symlinks.
+- **PR #20 (`chore/community-health-files`, merged)**: added MIT `LICENSE`,
+  `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/`,
+  and `license = "MIT"` in `pyproject.toml`.
+- **`feat/search-clusters` (pushed, PR pending)**:
+  - Added `library/clustering.py` (complete-linkage clustering at cosine >= 0.75 with
+    medoid representative).
+  - Added `clusters` (`id`, `representative_id`) and `cluster_members` (`cluster_id`,
+    `paper_id`) tables in `PaperRepository`, rebuilt atomically inside every embedding
+    write transaction and reconciled on open whenever `papers_vec` and `cluster_members`
+    differ.
+  - Updated `find_similar_references` to query `papers_vec` (capped at sqlite-vec's
+    `k <= 4096` limit) and keep at most one paper per cluster, preserving exact paper
+    cosine similarity scores (`-t 0.5`/`-t 0.6`) and plain paper titles while keeping
+    Top-3 diverse across topics.
+  - Added `db-list --clusters` and `print_paper_clusters` to inspect the clusters and
+    their `papers` mappings.
 
 ## Next steps
 
-1. **Separate the reference DB from the search representation (beyond display dedup)**:
-   - Measured on current 43-paper DB + `data/last_digest.json` (76 papers):
-     - 28/43 reference papers have a nearest neighbor at cosine >= 0.75 (18/43 >= 0.80),
-       forming tight clusters (12-paper protein design cluster, 3-paper DINO/DINOv2/DINOv3
-       cluster, 2-paper JEPA cluster, 2-paper AlphaFold/RoseTTAFold cluster).
-     - Returned Top-3 references have 0.647 average pairwise similarity; 9.2% of digest
-       papers get a near-duplicate ref pair (>= 0.78), e.g. DINOv3 + DINOv2 + DINO
-       (avg 0.796). Broad "hub" papers (e.g. AnewOmni 22/76, core eukaryotic complexes
-       17/76, human pathogens PPI 15/76) dominate Top-3 appearances.
-   - Core tension: `papers` is a growing personal reading archive, while using 1 raw
-     abstract vector per paper directly as the search representation causes cluster
-     duplication, recall inflation as DB grows, and broad-abstract hubness.
-   - Chosen direction to design & implement (in a new worktree):
-     - **Option B — Two-level index + hubness calibration**: keep exact paper vectors
-       (`papers_vec`) for precision (optionally mean-centered / CSLS to suppress broad
-       hubs), auto-cluster papers into topics on `db-rebuild`, and aggregate/report at
-       most one representative per cluster so Top-3 spans distinct research angles
-       without centroid blurring.
+1. **Merge PR for `feat/search-clusters`** on GitHub web, then `git pull` on `main`
+   and remove `.claude/worktrees/search-clusters`.
 2. **Optional DB update**: `[15]` (`10.1101/2025.03.23.644666`, bioRxiv) is now
    published in *Nature* (`10.1038/s41586-026-10656-8`, *De novo design of miniproteins
    targeting GPCRs*). Run `pixi run db-add 10.1038/s41586-026-10656-8` and choose

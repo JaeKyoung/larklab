@@ -40,3 +40,32 @@ def test_an_empty_library_gives_empty_lists_aligned_with_the_papers(
         [],
         [],
     ]
+
+
+def test_clustered_references_count_once_so_top_three_span_distinct_topics(
+    repository, make_paper, one_hot, monkeypatch
+):
+    from larklab.library.repository import EMBED_DIM
+
+    def near(axis: int, delta: float) -> list[float]:
+        vec = [0.0] * EMBED_DIM
+        vec[axis] = 1.0
+        vec[10] = delta
+        norm = (1.0 + delta * delta) ** 0.5
+        return [x / norm for x in vec]
+
+    # Three near-identical DINO papers + two distinct topics.
+    repository.add(make_paper("DINO", embedding=near(0, 0.0)))
+    repository.add(make_paper("DINOv2", embedding=near(0, 0.05)))
+    repository.add(make_paper("DINOv3", embedding=near(0, 0.10)))
+    repository.add(make_paper("LeJEPA", embedding=one_hot(1)))
+    repository.add(make_paper("RFdiffusion", embedding=one_hot(2)))
+    # Query matches DINOv3 identically (not the medoid DINOv2).
+    monkeypatch.setattr(similarity, "embed_papers", lambda p: [near(0, 0.10)])
+
+    [similar] = find_similar_references([make_paper("Vision SSL")], repository)
+
+    # Top-1 is the exact closest actual member (exact title & exact cosine 1.0),
+    # and Top-2/Top-3 come from the other two distinct clusters.
+    assert similar[0] == ("DINOv3", pytest.approx(1.0, abs=1e-6))
+    assert {title for title, _ in similar[1:]} == {"LeJEPA", "RFdiffusion"}

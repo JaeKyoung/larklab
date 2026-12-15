@@ -161,3 +161,77 @@ def test_schema_migration_drops_legacy_url_column(tmp_path):
 
     assert "url" not in columns
     assert "doi" in columns
+
+
+def _near(axis: int, delta: float, other_axis: int = 1) -> list[float]:
+    vec = [0.0] * EMBED_DIM
+    vec[axis] = 1.0
+    vec[other_axis] = delta
+    norm = (1.0 + delta * delta) ** 0.5
+    return [x / norm for x in vec]
+
+
+def test_clusters_stay_in_sync_with_library_writes(repository, make_paper, one_hot):
+    first = repository.add(make_paper("DINO", embedding=_near(0, 0.0)))
+    second = repository.add(make_paper("DINOv2", embedding=_near(0, 0.1)))
+    third = repository.add(make_paper("RFdiffusion", embedding=one_hot(2)))
+
+    grouped = repository.list_clusters()
+    assert len(grouped) == 2
+    assert [p.id for p in grouped[0][1]] == [first, second]
+    assert [p.id for p in grouped[1][1]] == [third]
+
+    # Deleting papers leaves no orphan rows in clusters or cluster_members.
+    repository.delete(first)
+    repository.delete(second)
+    assert len(repository.list_clusters()) == 1
+    assert repository._db.execute("SELECT COUNT(*) FROM clusters").fetchone()[0] == 1
+    assert (
+        repository._db.execute("SELECT COUNT(*) FROM cluster_members").fetchone()[0]
+        == 1
+    )
+
+
+def test_existing_database_auto_populates_and_heals_stale_clusters_on_open(
+    tmp_path, make_paper, one_hot
+):
+    """A DB with empty or out-of-sync clusters is reconciled automatically on open."""
+    db_path = str(tmp_path / "pre_clusters.db")
+    with PaperRepository(db_path) as repo:
+        first = repo.add(make_paper("A", embedding=_near(0, 0.0)))
+        second = repo.add(make_paper("A2", embedding=_near(0, 0.1)))
+        repo.add(make_paper("B", embedding=one_hot(3)))
+        # Simulate a legacy DB that has papers_vec but no clusters yet.
+        with repo._db:
+            repo._db.execute("DELETE FROM cluster_members")
+            repo._db.execute("DELETE FROM clusters")
+
+    with PaperRepository(db_path) as reopened:
+        results = reopened.search_similar_clusters(_near(0, 0.1), limit=3)
+        assert [p.title for p, _ in results] == ["A2", "B"]
+        assert results[0][1] == pytest.approx(1.0, abs=1e-6)
+        # Simulate stale cluster_members (e.g. a paper added by older code).
+        with reopened._db:
+            reopened._db.execute(
+                "DELETE FROM cluster_members WHERE paper_id = ?", (second,)
+            )
+
+    with PaperRepository(db_path) as healed:
+        grouped = healed.list_clusters()
+        assert [p.id for p in grouped[0][1]] == [first, second]
+
+
+def test_search_similar_clusters_caps_k_at_sqlite_vec_limit(
+    repository, make_paper, one_hot, monkeypatch
+):
+    from larklab.library import repository as repo_module
+
+    repository.add(make_paper("A", embedding=one_hot(0)))
+    repository.add(make_paper("B", embedding=one_hot(1)))
+    repository.add(make_paper("C", embedding=one_hot(2)))
+    monkeypatch.setattr(repo_module, "_MAX_KNN_K", 2)
+
+    results = repository.search_similar_clusters(one_hot(0), limit=3)
+
+    assert len(results) == 2
+    assert results[0][0].title == "A"

@@ -6,17 +6,29 @@ from larklab.config import load_config
 from larklab.library.embedder import embed_text
 from larklab.library.repository import PaperRepository
 from larklab.models import Paper
-from larklab.outputs.terminal import print_paper_entry
+from larklab.outputs.terminal import print_paper_clusters, print_paper_entry
 
 _SEARCH_LIMIT = 5
 _SEARCH_LIMIT_WHEN_FILTERING = 20  # over-fetch so the journal filter has candidates
 
 
 @click.command("db-list")
-def list_papers():
+@click.option(
+    "--clusters",
+    is_flag=True,
+    help="Group papers by topic cluster (used to diversify Top-3 scoring)",
+)
+def list_papers(clusters):
     """List papers in the database"""
     config = load_config()
     with PaperRepository(config.db_path) as repository:
+        if clusters:
+            grouped = repository.list_clusters()
+            if not grouped:
+                click.echo("No search clusters found.")
+                return
+            print_paper_clusters(grouped)
+            return
         papers = repository.list_papers()
 
     if not papers:

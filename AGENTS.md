@@ -120,7 +120,7 @@ Follow `.github/git_commit_template.md` for commit messages.
 - Gmail `send` scope is intentionally excluded — only `readonly` and `modify` are used
 - **Bot reusability**: `pipelines/` (`scholar_digest.py`, `paper_recommendations.py`) is designed for reuse by a future interactive bot — keep it pure (no printing, no click, no shared mutable config) and parameterizable via `DigestOptions` / function arguments
 - **Configuration approach**: `.env` for sensitive info only (tokens, credentials); CLI arguments (click) for all other settings
-- **Embedding/DB**: Use `sqlite-vec` + Ollama `qwen3-embedding:8b` (MRL truncated to 1024d, cosine distance). No external vector DB services. Single `papers` table for reference papers, `papers_vec` for embeddings.
+- **Embedding/DB**: Use `sqlite-vec` + Ollama `qwen3-embedding:8b` (MRL truncated to 1024d, cosine distance). No external vector DB services. `papers` + `papers_vec` store the reference archive; `clusters` + `cluster_members` store complete-linkage topic clusters (threshold 0.75), rebuilt atomically on every embedding write. `find_similar_references` scores against `papers_vec` and keeps at most one paper per cluster.
   - Embedding input: `title + "\n" + abstract`
   - DB location: `data/larklab.db` (gitignored)
   - `db-add` accepts URL or DOI and requires a DOI to save. Lookup order: PubMed (DOI) → arXiv → CrossRef → bioRxiv; each later source only fills empty fields, and a web page is used only if no title was found. Shows preview before saving, detects near-duplicates
@@ -128,7 +128,7 @@ Follow `.github/git_commit_template.md` for commit messages.
   - `db-export --md` outputs title + URL + DOI; `db-import --md` refetches metadata via DOI/URL and rebuilds DB (asks before replacing; `--yes` skips). `papers.md` is lossy — use `db-export` JSON or the `.db` file for backups
   - `db-check` also reports papers with no embedding; fix with `db-rebuild`
   - DOI stored as column in `papers` table; extracted from PubMed XML, `citation_doi` meta tag, or URL
-  - Digest: scores all papers against references (top 3), sorted by top-1 reference, no filtering — all shown
+  - Digest: scores all papers against references (top 3 from distinct clusters, exact paper cosine similarity), sorted by top-1 reference, no filtering — all shown
 
 ## Adding dependencies
 
