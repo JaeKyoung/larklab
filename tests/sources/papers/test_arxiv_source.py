@@ -195,3 +195,42 @@ def test_fetch_by_id_returns_none_when_arxiv_is_unreachable():
     with patch(f"{MODULE}.arxiv.Client") as client_cls:
         client_cls.return_value.results.side_effect = requests.ConnectionError("down")
         assert fetch_by_id("2401.01234") is None
+
+
+def test_rate_limit_mid_stream_resets_read_count_on_retry():
+    """Regression: a 429 on page 2 re-yielded page 1 and inflated `read`, causing
+    a false capped=True when combined count passed max_results."""
+
+    def flaky_first_try():
+        yield _result("Paper 1", _ago(hours=1))
+        yield _result("Paper 2", _ago(hours=2))
+        raise arxiv.HTTPError("https://export.arxiv.org/api/query", 0, 429)
+
+    retry_results = [
+        _result("Paper 1", _ago(hours=1)),
+        _result("Paper 2", _ago(hours=2)),
+    ]
+
+    with patch(f"{MODULE}.time.sleep"):
+        crawl = _crawl_returning(
+            flaky_first_try(),
+            retry_results,
+            categories=["cs.LG"],
+            max_results=3,
+        )
+
+    assert [p.title for p in crawl.papers] == ["Paper 1", "Paper 2"]
+    assert crawl.complete is True
+
+
+def test_crawl_tolerates_result_without_published_timestamp():
+    undated = _result("Undated")
+    undated.published = None
+
+    crawl = _crawl_returning(
+        [undated, _result("Old", _ago(days=30))],
+        categories=["cs.LG"],
+    )
+
+    assert [p.title for p in crawl.papers] == ["Undated"]
+    assert crawl.papers[0].published_at is None

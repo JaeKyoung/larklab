@@ -15,7 +15,7 @@ _PREPRINT_VERSION_SUFFIX = re.compile(r"v\d+$")
 
 
 def is_arxiv_doi(doi: str) -> bool:
-    return doi.startswith(ARXIV_DOI_PREFIX)
+    return doi.lower().startswith(ARXIV_DOI_PREFIX.lower())
 
 
 def is_biorxiv_doi(doi: str) -> bool:
