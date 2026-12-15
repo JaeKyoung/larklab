@@ -2,10 +2,11 @@
 
 ## Current state
 
-`main` at `067beb2` (PR #18 merged); branch `fix/harden-crawlers-and-delivery` pushed
-for PR review on GitHub web. The checkout the cron runs (`/Users/jk_cssb/larklab`)
-stays on `main`; the old `.claude/worktrees/pubmed` worktree was removed. 349 offline
-tests pass; `ruff check` and `ruff format --check` are clean.
+`main` at `fffe1d3` (PR #19 merged, `fix/harden-crawlers-and-delivery` deleted). No
+open branches, nothing uncommitted except this file. The checkout the cron runs
+(`/Users/jk_cssb/larklab`) stays on `main`; the old `.claude/worktrees/pubmed`
+worktree was removed. 349 offline tests pass; `ruff check` and `ruff format --check`
+are clean.
 
 ## State of the system
 
@@ -53,8 +54,24 @@ tests pass; `ruff check` and `ruff format --check` are clean.
 
 ## Next steps
 
-1. **Merge PR for `fix/harden-crawlers-and-delivery`** on GitHub web, then `git pull`
-   on `main` so daily cron picks up the fixes.
+1. **Separate the reference DB from the search representation (beyond display dedup)**:
+   - Measured on current 43-paper DB + `data/last_digest.json` (76 papers):
+     - 28/43 reference papers have a nearest neighbor at cosine >= 0.75 (18/43 >= 0.80),
+       forming tight clusters (12-paper protein design cluster, 3-paper DINO/DINOv2/DINOv3
+       cluster, 2-paper JEPA cluster, 2-paper AlphaFold/RoseTTAFold cluster).
+     - Returned Top-3 references have 0.647 average pairwise similarity; 9.2% of digest
+       papers get a near-duplicate ref pair (>= 0.78), e.g. DINOv3 + DINOv2 + DINO
+       (avg 0.796). Broad "hub" papers (e.g. AnewOmni 22/76, core eukaryotic complexes
+       17/76, human pathogens PPI 15/76) dominate Top-3 appearances.
+   - Core tension: `papers` is a growing personal reading archive, while using 1 raw
+     abstract vector per paper directly as the search representation causes cluster
+     duplication, recall inflation as DB grows, and broad-abstract hubness.
+   - Chosen direction to design & implement (in a new worktree):
+     - **Option B — Two-level index + hubness calibration**: keep exact paper vectors
+       (`papers_vec`) for precision (optionally mean-centered / CSLS to suppress broad
+       hubs), auto-cluster papers into topics on `db-rebuild`, and aggregate/report at
+       most one representative per cluster so Top-3 spans distinct research angles
+       without centroid blurring.
 2. **Optional DB update**: `[15]` (`10.1101/2025.03.23.644666`, bioRxiv) is now
    published in *Nature* (`10.1038/s41586-026-10656-8`, *De novo design of miniproteins
    targeting GPCRs*). Run `pixi run db-add 10.1038/s41586-026-10656-8` and choose
