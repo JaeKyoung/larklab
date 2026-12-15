@@ -42,8 +42,8 @@
 - [Proteina: Scaling Flow-based Protein Structure Generative Models](https://doi.org/10.48550/arXiv.2503.00710)
   - DOI: 10.48550/arXiv.2503.00710
 
-- [De novo design of miniprotein agonists and antagonists targeting G protein-coupled receptors.](https://doi.org/10.1101/2025.03.23.644666)
-  - DOI: 10.1101/2025.03.23.644666
+- [De novo design of miniproteins targeting GPCRs.](https://doi.org/10.1038/s41586-026-10656-8)
+  - DOI: 10.1038/s41586-026-10656-8
 
 - [Protein language models learn evolutionary statistics of interacting sequence motifs.](https://doi.org/10.1073/pnas.2406285121)
   - DOI: 10.1073/pnas.2406285121

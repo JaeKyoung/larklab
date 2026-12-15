@@ -61,7 +61,7 @@ Run them as `pixi run <command>`; add `--help` for the options. Every option, th
 | `digest` | Read Scholar alert emails and post a digest. Useful: `--summary`, `--cleanup` (trash delivered emails), `--no-slack` |
 | `recommend [SOURCE...]` | Post the new papers closest to your library. Sources: `arxiv`, `biorxiv`, `pubmed` (none = all). Useful: `-t` minimum similarity, `-n` how many, `-c` categories or journals, `--no-slack` |
 | `db-add <doi-or-url>` | Add a paper to the reference library |
-| `db-list`, `db-search`, `db-edit`, `db-delete` | Browse and fix the library |
+| `db-list`, `db-search`, `db-edit`, `db-delete` | Browse and fix the library. Useful: `db-list --clusters` |
 | `db-check`, `db-rebuild` | Find problems, re-embed everything |
 | `db-export`, `db-import` | Back up and restore |
 

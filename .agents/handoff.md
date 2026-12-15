@@ -2,10 +2,10 @@
 
 ## Current state
 
-`main` at `7fbcf93` (PR #19 and #20 merged); branch `feat/search-clusters` pushed from
-worktree `.claude/worktrees/search-clusters` for PR review on GitHub web. The checkout
-the cron runs (`/Users/jk_cssb/larklab`) stays cleanly on `main`. 359 offline tests
-pass; `ruff check` and `ruff format --check` are clean.
+`main` at `5b9c868` (PR #19, #20, and #21 merged). No open branches or extra
+worktrees, nothing uncommitted except this file. The checkout the cron runs
+(`/Users/jk_cssb/larklab`) is on `main`. 359 offline tests pass; `ruff check` and
+`ruff format --check` are clean.
 
 ## State of the system
 
@@ -13,9 +13,9 @@ pass; `ruff check` and `ruff format --check` are clean.
   - 08:00 `digest --days-back 999 --max-results 200 --batches 5 --cleanup --output-json data/last_digest.json`
   - 11:00 `recommend arxiv biorxiv -n 999`
   - 12:00 `recommend pubmed -t 0.6 -n 999`
-- Reference library (`data/larklab.db`, gitignored): **43 papers**, all OK (`db-check`).
-  Once `feat/search-clusters` is merged and pulled, opening the DB automatically
-  populates `clusters` (28 topic clusters) and `cluster_members` (43 mappings).
+- Reference library (`data/larklab.db`, gitignored): **43 papers**, all OK (`db-check`),
+  grouped into **28 topic clusters** (`clusters` + `cluster_members` populated and
+  verified via `db-list --clusters`).
 - `data/crawl_progress.json`: `arxiv` `2026-12-12T04:05:15+00:00` (725 seen),
   `biorxiv` `2026-12-14T00:00:00+00:00`, `pubmed` `2026-12-13T00:00:00+00:00`.
 - `data/recommend.lock` is gitignored (`data/*.lock`).
@@ -33,7 +33,7 @@ pass; `ruff check` and `ruff format --check` are clean.
 - **PR #20 (`chore/community-health-files`, merged)**: added MIT `LICENSE`,
   `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/`,
   and `license = "MIT"` in `pyproject.toml`.
-- **`feat/search-clusters` (pushed, PR pending)**:
+- **PR #21 (`feat/search-clusters`, merged)**:
   - Added `library/clustering.py` (complete-linkage clustering at cosine >= 0.75 with
     medoid representative).
   - Added `clusters` (`id`, `representative_id`) and `cluster_members` (`cluster_id`,
@@ -49,13 +49,9 @@ pass; `ruff check` and `ruff format --check` are clean.
 
 ## Next steps
 
-1. **Merge PR for `feat/search-clusters`** on GitHub web, then `git pull` on `main`
-   and remove `.claude/worktrees/search-clusters`.
-2. **Optional DB update**: `[15]` (`10.1101/2025.03.23.644666`, bioRxiv) is now
-   published in *Nature* (`10.1038/s41586-026-10656-8`, *De novo design of miniproteins
-   targeting GPCRs*). Run `pixi run db-add 10.1038/s41586-026-10656-8` and choose
-   `update` if you want to switch it to the journal record.
-3. **Optional `NCBI_API_KEY`**: add to `.env` to speed up PubMed crawling (~3x).
+1. **Optional `NCBI_API_KEY`**: add to `.env` to speed up PubMed crawling (~3x).
+2. **Watch next cron runs** in `/tmp/larklab.log` to verify the hardened crawlers,
+   `(v2+)` bioRxiv revision tags, and diverse Top-3 clusters in Slack.
 
 ## Skipped on purpose (the user will do these later)
 
