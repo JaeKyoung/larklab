@@ -2,10 +2,9 @@
 
 ## Current state
 
-`main` at `5b9c868` (PR #19, #20, and #21 merged). No open branches or extra
-worktrees, nothing uncommitted except this file. The checkout the cron runs
-(`/Users/jk_cssb/larklab`) is on `main`. 359 offline tests pass; `ruff check` and
-`ruff format --check` are clean.
+`main` at `7fd3a27` (PR #19, #20, and #21 merged; `v1.0.0` released). No open branches
+or extra worktrees. The checkout the cron runs (`/Users/jk_cssb/larklab`) is cleanly on
+`main`. 362 offline tests pass; `ruff check` and `ruff format --check` are clean.
 
 ## State of the system
 
@@ -46,12 +45,24 @@ worktrees, nothing uncommitted except this file. The checkout the cron runs
     Top-3 diverse across topics.
   - Added `db-list --clusters` and `print_paper_clusters` to inspect the clusters and
     their `papers` mappings.
+- **Release & API etiquette (`v1.0.0`, `a18cd60`, `a76726a`, `7fd3a27`)**:
+  - Updated reference paper `[15]` from bioRxiv (`10.1101/2025.03.23.644666`) to its
+    published *Nature* record (`10.1038/s41586-026-10656-8`) and synced `data/papers.md`.
+  - Bumped version to `1.0.0` in `pyproject.toml` / `pixi.lock` and HTTP `User-Agent`.
+  - Added optional `CONTACT_EMAIL` (`.env`) for `User-Agent` `mailto:` (CrossRef polite
+    pool) and PubMed `email`, always sending `tool=larklab` to PubMed E-utilities.
+  - Added `## Acknowledgements` in `README.md` (arXiv, bioRxiv, PubMed, CrossRef) and
+    noted `db-list --clusters` in the command table.
 
 ## Next steps
 
-1. **Optional `NCBI_API_KEY`**: add to `.env` to speed up PubMed crawling (~3x).
+1. **Optional `.env` additions**: add `NCBI_API_KEY` (3x faster PubMed crawl) and/or
+   `CONTACT_EMAIL` (CrossRef polite pool + PubMed `email` param).
 2. **Watch next cron runs** in `/tmp/larklab.log` to verify the hardened crawlers,
    `(v2+)` bioRxiv revision tags, and diverse Top-3 clusters in Slack.
+3. **Optional digest API cleanup**: call `arxiv_source.fetch_by_id` and
+   `biorxiv_source.fetch_by_doi` in `abstract_enricher.py` before falling back to
+   `web_page_source`, so arXiv/bioRxiv Scholar alerts use official APIs instead of HTML.
 
 ## Skipped on purpose (the user will do these later)
 
