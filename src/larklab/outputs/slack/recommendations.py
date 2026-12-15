@@ -33,7 +33,7 @@ def send_recommendations_to_slack(
         ]
         cards = [
             PaperCard(
-                title=rec.paper.title,
+                title=rec.paper.display_title,
                 url=rec.paper.url,
                 journal=rec.paper.journal,
                 authors=rec.paper.authors,
@@ -44,7 +44,10 @@ def send_recommendations_to_slack(
         ]
         thread = post_paper_thread(client, channel, "\n".join(headline_lines), cards)
         total_sent += thread.posted
-        undelivered.extend(recommendations[i] for i in thread.failed_indexes)
+        permanent = set(thread.permanent_failed_indexes)
+        undelivered.extend(
+            recommendations[i] for i in thread.failed_indexes if i not in permanent
+        )
 
     logger.info("Sent %d recommendations to #%s", total_sent, channel)
     return undelivered

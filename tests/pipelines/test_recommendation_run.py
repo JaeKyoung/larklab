@@ -1,5 +1,6 @@
 """`recommend` is a cron job: it must not lose or repeat papers. Nothing is posted."""
 
+import inspect
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -49,7 +50,7 @@ def run(repository, monkeypatch, tmp_path):
 
     monkeypatch.setattr(pipeline, "recommend_papers", fake_recommend)
 
-    def execute(*, dry_run=False, **settings):
+    def execute(*, dry_run=False, channel="journal-club", **settings):
         behaviour.update(settings)
         shown = run_recommendations(
             repository,
@@ -61,6 +62,7 @@ def run(repository, monkeypatch, tmp_path):
             progress_path=progress_path,
             outbox_path=outbox_path,
             send=None if dry_run else fake_send,
+            channel=channel,
         )
         return shown, seen
 
@@ -185,3 +187,24 @@ def test_the_lock_is_free_again_after_a_run_even_a_failed_one(run):
         run(undelivered=refuse_to_deliver)
 
     run(undelivered=None)  # would raise LockBusy if either run had kept the lock
+
+
+def test_running_for_another_channel_leaves_the_main_outbox_alone(run):
+    save_outbox(
+        run.outbox_path, [_recommendation("Main Waiting")], channel="journal-club"
+    )
+
+    _, seen = run(channel="dev", result=_result(_recommendation("Dev New")))
+
+    assert seen["sent"] == [["Dev New"]]
+    assert [
+        r.paper.title for r in load_outbox(run.outbox_path, channel="journal-club")
+    ] == ["Main Waiting"]
+
+
+def test_the_channel_must_be_named():
+    """Without one, the outbox of every channel would be sent to this run's channel
+    and then overwritten."""
+    channel = inspect.signature(run_recommendations).parameters["channel"]
+
+    assert channel.default is inspect.Parameter.empty

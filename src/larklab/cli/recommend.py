@@ -90,6 +90,7 @@ def recommend(sources, categories, days_back, top_n, channel, threshold, no_slac
                 progress_path=Path(config.crawl_progress_path),
                 outbox_path=Path(config.outbox_path),
                 send=send,
+                channel=channel,
             )
     except LockBusy as error:
         raise click.ClickException(
